@@ -37,6 +37,10 @@
   .ask { position: absolute; left: 12px; top: 12px; display: flex; align-items: center; gap: 10px; background: rgba(255, 255, 255, .92); border-radius: 22px; padding: 8px 16px 8px 8px; max-width: calc(100% - 24px); }
   .ask svg { width: clamp(70px, 13cqw, 120px); height: auto; flex: none; }
   .ask b { font-size: clamp(22px, 4.2cqw, 40px); }
+  .timebar { position: absolute; left: 0; right: 0; top: 0; height: clamp(8px, 1.4cqh, 14px); background: rgba(255, 255, 255, .45); }
+  .timebar i { display: block; height: 100%; width: 100%; background: #2bb673; border-radius: 0 999px 999px 0; transition: background .3s; }
+  .timebar i.low { background: #f0524f; }
+  .yay.skip { text-shadow: 0 4px 0 #ff9f1c, 0 0 30px rgba(255, 159, 28, .8); font-size: clamp(36px, 8cqw, 80px); }
   .ring { position: absolute; right: 14px; top: 14px; width: clamp(60px, 10cqw, 90px); aspect-ratio: 1; }
   .score { position: absolute; right: 14px; bottom: 12px; background: rgba(255, 255, 255, .92); border-radius: 999px; padding: 6px 14px; font: 800 clamp(20px, 3.4cqw, 30px)/1.2 var(--num); }
   .hint { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: rgba(58, 46, 42, .82); color: #fff; border-radius: 16px; padding: 8px 16px;
@@ -76,6 +80,7 @@
     <div class="stage" id="stage">
       <video id="video" playsinline muted autoplay></video>
       <canvas id="cv"></canvas>
+      <div class="timebar" id="timebar" hidden><i id="timefill"></i></div>
       <div class="ask" id="ask" hidden><span id="askPic"></span><b id="askText"></b></div>
       <svg class="ring" id="ring" viewBox="0 0 100 100" hidden><circle cx="50" cy="50" r="42" fill="rgba(255,255,255,.85)"/><circle id="ringArc" cx="50" cy="50" r="42" fill="none" stroke="#2bb673" stroke-width="12" stroke-linecap="round" stroke-dasharray="0 264" transform="rotate(-90 50 50)"/></svg>
       <div class="score" id="score" hidden>★ 0</div>
@@ -95,6 +100,7 @@
     <span>認出來：</span><span class="poses" id="poses"></span>
     <span class="tech" id="tech">尚未開始</span>
     <button id="bSkip">跳過這題</button>
+    <button id="bTime">時間：10 秒</button>
     <button id="bBones">骨架：開</button>
     <button id="bNums">顯示數值</button>
     <div id="nums" hidden></div>
@@ -190,13 +196,18 @@ function analyze(lms, aspect) {
     m.hipY = (pt.lh.y + pt.rh.y) / 2;
     m.torso = m.hipY - sy;
   }
-  // 雙手叉腰：手腕在腰旁邊、手肘往外
-  if (vis.hips && vis.hands) {
-    m.hipsL = d(pt.lw, pt.lh) / sw; m.hipsR = d(pt.rw, pt.rh) / sw;
-    // 手肘要彎、往外撐（手自然垂下時手腕也在腰旁邊，但手臂是直的）
-    const bent = (s2, e, w) => d(s2, w) / Math.max(d(s2, e) + d(e, w), 1e-6) < 0.85;
-    const elbowOut = (e, s2) => Math.abs(e.x - mx) > Math.abs(s2.x - mx) + 0.3 * sw;
-    ok.hips = m.hipsL < 0.65 && m.hipsR < 0.65 && elbowOut(pt.le, pt.ls) && elbowOut(pt.re, pt.rs) && bent(pt.ls, pt.le, pt.lw) && bent(pt.rs, pt.re, pt.rw);
+  // 雙手叉腰：不用看到腰（手放在腰上常常把腰遮住）。
+  // 看的是叉腰的形狀：手腕在腰的高度、手肘比手腕更往外撐、手臂彎著
+  if (vis.hands && pt.le.v && pt.re.v) {
+    const waist = w => (w.y - sy) / sw;                                   // 手腕比肩膀低多少（肩寬倍數）
+    const flare = (e, w) => (Math.abs(e.x - mx) - Math.abs(w.x - mx)) / sw; // 手肘比手腕往外多少
+    const bend = (s2, e, w) => d(s2, w) / Math.max(d(s2, e) + d(e, w), 1e-6);
+    m.waistL = waist(pt.lw); m.waistR = waist(pt.rw);
+    m.flareL = flare(pt.le, pt.lw); m.flareR = flare(pt.re, pt.rw);
+    m.bendL = bend(pt.ls, pt.le, pt.lw); m.bendR = bend(pt.rs, pt.re, pt.rw);
+    const side = w => Math.abs(w.x - mx) / sw;                             // 手腕在身體兩側（不是在中間拍手）
+    const akimbo = (wa, fl, bd, sd) => wa > 0.8 && wa < 2.4 && fl > 0.12 && bd < 0.95 && sd > 0.3;
+    ok.hips = akimbo(m.waistL, m.flareL, m.bendL, side(pt.lw)) && akimbo(m.waistR, m.flareR, m.bendR, side(pt.rw));
   }
   return { vis, ok, m, sw };
 }
@@ -270,7 +281,7 @@ const POSES = {
   onefoot: { name: "單腳站", say: "單腳站，像紅鶴一樣！", modes: ["stand"], needs: FULL, pic: figure([body, [[50, 33], [24, 42]], [[50, 33], [76, 42]], [[50, 58], [47, 92]], [[50, 58], [66, 68], [56, 80]]]) },
   jump: { name: "跳一下", say: "跳一下！", modes: ["stand"], needs: FULL, instant: true, pic: figure([[[50, 20], [50, 50]], [[50, 26], [30, 12]], [[50, 26], [70, 12]], [[50, 50], [40, 64], [44, 78]], [[50, 50], [60, 64], [56, 78]]], [50, 9], `<path d="M20 96h60" stroke="#8a7768" stroke-width="4" stroke-linecap="round"/><path d="M26 86v-8M74 86v-8" stroke="#8a7768" stroke-width="3" stroke-linecap="round"/>`) },
   star: { name: "大字形", say: "手腳張開，變成大字！", modes: ["stand"], needs: [...FULL, "hands"], pic: figure([body, [[50, 33], [18, 8]], [[50, 33], [82, 8]], [[50, 58], [24, 92]], [[50, 58], [76, 92]]]) },
-  hips: { name: "雙手叉腰", say: "兩隻手放在腰上，叉腰！", modes: ["stand"], needs: ["hips", "hands"], pic: figure([body, [[50, 33], [32, 46], [46, 58]], [[50, 33], [68, 46], [54, 58]], ...legs]) },
+  hips: { name: "雙手叉腰", say: "兩隻手放在腰上，叉腰！", modes: ["stand"], needs: ["hands"], pic: figure([body, [[50, 33], [32, 46], [46, 58]], [[50, 33], [68, 46], [54, 58]], ...legs]) },
   toes: { name: "摸腳尖", say: "彎下腰，摸摸腳尖！", modes: ["stand"], needs: FULL, pic: figure([[[52, 52], [46, 92]], [[52, 52], [58, 92]], [[52, 52], [30, 66]], [[34, 64], [40, 90]], [[34, 64], [46, 88]]], [24, 72]) },
   march: { name: "原地踏步", say: "原地踏步，一二一二！", modes: ["stand"], needs: FULL, instant: true, pic: figure([body, [[50, 33], [38, 50]], [[50, 33], [62, 22]], [[50, 58], [41, 92]], [[50, 58], [64, 66], [60, 82]]], [50, 16], `<path d="M20 96h60" stroke="#8a7768" stroke-width="4" stroke-linecap="round"/>`) },
 };
@@ -306,7 +317,7 @@ function say(text) {
  * 脖子的東西：咕咕領口在 (100,150)，換算到兩肩中間往上一點；寬度約 0.85 個肩寬 */
 const TUFT = { id: "tuft", name: "小雞毛", svg: `<path d="M92 60 q-6 -20 8 -22 q-2 10 4 12 q6 -16 18 -9 q-12 4 -12 20z" fill="#ffd93d" stroke="#3a2e2a" stroke-width="5" stroke-linejoin="round"/>` };
 const DKEY = "move-v1";
-let deco = { hat: undefined, glasses: undefined, neck: undefined, face: undefined, sparkle: true, bones: true };
+let deco = { hat: undefined, glasses: undefined, neck: undefined, face: undefined, sparkle: true, bones: true, time: 10 };
 try { Object.assign(deco, JSON.parse(localStorage.getItem(DKEY) || "{}")); } catch (e) { /* 用預設 */ }
 function saveDeco() { try { localStorage.setItem(DKEY, JSON.stringify(deco)); } catch (e) { /* 存不了也沒關係 */ } }
 // 帽子、眼鏡、脖子：小雞的家的東西一開始就全部都能戴
@@ -350,6 +361,7 @@ function renderDecoButtons() {
   $("bSpark").innerHTML = `<svg viewBox="0 0 100 100"><path d="M50 8l11 27 29 2-22 19 7 28-25-15-25 15 7-28-22-19 29-2z" fill="#ffd93d" stroke="#ffa62b" stroke-width="6" stroke-linejoin="round"/></svg>`;
   $("bSpark").classList.toggle("off", !deco.sparkle);
   $("bBones").textContent = "骨架：" + (deco.bones ? "開" : "關");
+  $("bTime").textContent = "時間：" + (deco.time ? deco.time + " 秒" : "不限時");
 }
 function cycle(list, cur) { const i = list.findIndex(it => (it ? it.id : null) === cur); const n = list[(i + 1) % list.length]; return n ? n.id : null; }
 $("bHat").addEventListener("click", () => { deco.hat = cycle(hatChoices(), deco.hat); saveDeco(); renderDecoButtons(); const h = findItem(deco.hat, hatChoices()); say(h ? h.name : "不戴帽子"); sTick(); faceSparkle(); });
@@ -358,6 +370,14 @@ $("bNeck").addEventListener("click", () => { deco.neck = cycle(neckChoices(), de
 $("bFace").addEventListener("click", () => { deco.face = cycle(faceChoices(), deco.face); saveDeco(); renderDecoButtons(); const f = findItem(deco.face, faceChoices()); say(f ? f.name : "臉上不戴"); sTick(); faceSparkle(); });
 $("bSpark").addEventListener("click", () => { deco.sparkle = !deco.sparkle; saveDeco(); renderDecoButtons(); say(deco.sparkle ? "閃亮亮的手" : "關掉星星"); sTick(); });
 $("bBones").addEventListener("click", () => { deco.bones = !deco.bones; saveDeco(); renderDecoButtons(); });
+/* 每個動作的時間：6、10、15 秒或不限時 */
+const TIMES = [6, 10, 15, 0];
+$("bTime").addEventListener("click", () => {
+  deco.time = TIMES[(TIMES.indexOf(deco.time) + 1) % TIMES.length];
+  saveDeco(); renderDecoButtons(); sTick();
+  say(deco.time ? `每個動作${deco.time}秒` : "不限時間");
+  if (target) { timeLeft = deco.time * 1000; renderTime(); }
+});
 
 /* 閃亮手和彩帶：畫在骨架同一張畫布上（座標是畫布的像素） */
 let bits = [], prevHands = {};
@@ -453,7 +473,7 @@ function faceSparkle() { if (lastFace) spawn(lastFace[0], lastFace[1] - lastFace
 let mode = "sit", landmarker = null, delegate = "", running = false, lastVideoTime = -1, frames = 0, fps = 0, fpsT = performance.now(), inferMs = 0;
 let lastHands = [], target = null, holdStart = 0, score = 0, cooling = false, lastHintAt = 0, lastRes = null, showNums = false;
 const jump = makeJumpDetector(), wave = makeWaveDetector(), march = makeMarchDetector();
-let lastPraise = 0;
+let lastPraise = 0, timeLeft = 0, lastFrameT = 0, lastTickSec = 0;
 const HOLD = 700;
 if (window.Buddy) $("startFace").innerHTML = Buddy.chickSvg();
 
@@ -466,7 +486,7 @@ document.querySelectorAll(".mode").forEach(b => b.addEventListener("click", () =
 /* 換玩法：裝扮模式不出題目 */
 function applyMode(talk) {
   const dress = mode === "dress";
-  ["ask", "score"].forEach(id => $(id).hidden = dress);
+  ["ask", "score", "timebar"].forEach(id => $(id).hidden = dress);
   $("bSkip").hidden = dress;
   if (dress) {
     target = null; holdStart = 0; setRing(0);
@@ -522,10 +542,33 @@ function nextPose() {
   const id = list[Math.floor(Math.random() * list.length)];
   target = Object.assign({ id }, POSES[id]);
   holdStart = 0;
+  timeLeft = deco.time * 1000;
+  lastTickSec = 0;
+  renderTime();
   $("askPic").innerHTML = target.pic;
   $("askText").textContent = target.name;
   setRing(0);
   say(target.say);
+}
+function renderTime() {
+  const on = deco.time > 0 && mode !== "dress";
+  $("timebar").hidden = !on || !running;
+  if (!on) return;
+  const f = Math.max(0, timeLeft / (deco.time * 1000));
+  $("timefill").style.width = (f * 100).toFixed(1) + "%";
+  $("timefill").classList.toggle("low", timeLeft <= 3000);
+}
+/* 時間到：換下一個動作（不扣分） */
+function timeUp() {
+  cooling = true;
+  holdStart = 0;
+  setRing(0);
+  say("時間到，換下一個動作！");
+  tone([[523, .12, .15], [392, .2, .15]]);
+  $("yay").textContent = "換下一個！";
+  $("yay").classList.add("skip");
+  $("yay").hidden = false;
+  setTimeout(() => { $("yay").hidden = true; $("yay").classList.remove("skip"); $("yay").textContent = "做到了！"; cooling = false; if (mode !== "dress") nextPose(); }, 1600);
 }
 function setRing(p) {
   $("ring").hidden = p <= 0;
@@ -602,6 +645,16 @@ function handle(lms, aspect, t) {
   $("hint").hidden = !hint;
   $("hint").textContent = hint;
   if (hint && t - lastHintAt > 7000) { lastHintAt = t; say(hint); }
+  // 倒數：看得到人、也沒有正在做動作時才算時間
+  const dt = Math.min(100, t - (lastFrameT || t));
+  lastFrameT = t;
+  if (deco.time > 0 && lms && !need.length && !holdStart) {
+    timeLeft -= dt;
+    const sec = Math.ceil(timeLeft / 1000);
+    if (sec <= 3 && sec > 0 && sec !== lastTickSec) { lastTickSec = sec; tone([[988, .08, .12]]); }
+    renderTime();
+    if (timeLeft <= 0) { timeUp(); return; }
+  }
   // 做到並停住一下下
   if (a.ok[target.id]) {
     if (target.instant) { success(); return; }
@@ -627,7 +680,7 @@ function report(text) {
 setInterval(() => {
   if (!running || !lastRes) return;
   const a = lastRes;
-  report(`mode=${mode} target=${target && target.id} fps=${fps.toFixed(0)} ${delegate} vis=${PARTS.filter(([k]) => a.vis[k]).map(p => p[1]).join("")} ok=${Object.keys(a.ok).filter(k => a.ok[k]).join(",")} score=${score} ` +
+  report(`mode=${mode} target=${target && target.id} left=${(timeLeft / 1000).toFixed(1)} fps=${fps.toFixed(0)} ${delegate} vis=${PARTS.filter(([k]) => a.vis[k]).map(p => p[1]).join("")} ok=${Object.keys(a.ok).filter(k => a.ok[k]).join(",")} score=${score} ` +
          Object.entries(a.m || {}).map(([k, v]) => `${k}=${typeof v === "number" ? v.toFixed(2) : v}`).join(" "));
 }, 2000);
 </script>
