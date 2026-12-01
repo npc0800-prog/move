@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#fff4e0">
+<title>跟著咕咕動一動</title>
+<style>
+  /* 測試版：鏡頭畫面（鏡像）＋骨架線＋咕咕出的動作卡；下方是測試資訊（看得到哪些部位、哪些動作被認出來） */
+  :root {
+    --paper: #fff4e0; --ink: #3a2e2a; --dim: #8a7768; --soft: #ffe3b8; --edge: #f0c890; --accent: #ff7a59; --good: #2bb673; --shadow: rgba(140, 80, 20, .18);
+    --font: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+    --num: "Arial Rounded MT Bold", "SF Pro Rounded", "PingFang TC", system-ui, sans-serif;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--paper); color: var(--ink); font-family: var(--font); overflow: hidden; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+  [hidden] { display: none !important; }
+  button { font-family: inherit; color: inherit; cursor: pointer; border: none; padding: 0; background: none; }
+  .app { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 10px;
+         padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+  .bar { display: flex; align-items: center; gap: 10px; }
+  .hub { display: inline-flex; align-items: center; gap: 6px; height: 50px; padding: 0 16px 0 12px; border-radius: 18px; background: var(--soft); color: var(--ink);
+         text-decoration: none; font-weight: 800; font-size: 17px; box-shadow: 0 4px 0 var(--edge); flex: none; }
+  .hub svg { width: 22px; height: 22px; }
+  h1 { margin: 0; font-size: clamp(22px, 4vw, 32px); flex: 1; text-align: center; }
+  h1 small { font-size: .5em; color: var(--dim); margin-left: 6px; }
+  .modes { display: flex; gap: 8px; }
+  .mode { height: 50px; padding: 0 14px; border-radius: 16px; background: #fff; font-size: 17px; font-weight: 800; box-shadow: 0 4px 0 var(--soft); }
+  .mode.on { background: var(--accent); color: #fff; box-shadow: 0 4px 0 #d85a3c; }
+
+  .stagewrap { container-type: size; min-height: 0; display: grid; place-items: center; }
+  .stage { position: relative; width: min(100cqw, 100cqh * 4 / 3); aspect-ratio: 4 / 3; border-radius: 26px; overflow: hidden; background: #3a2e2a; box-shadow: 0 8px 0 var(--soft), 0 14px 32px var(--shadow); }
+  .stage video, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  .ask { position: absolute; left: 12px; top: 12px; display: flex; align-items: center; gap: 10px; background: rgba(255, 255, 255, .92); border-radius: 22px; padding: 8px 16px 8px 8px; max-width: calc(100% - 24px); }
+  .ask svg { width: clamp(70px, 13cqw, 120px); height: auto; flex: none; }
+  .ask b { font-size: clamp(22px, 4.2cqw, 40px); }
+  .ring { position: absolute; right: 14px; top: 14px; width: clamp(60px, 10cqw, 90px); aspect-ratio: 1; }
+  .score { position: absolute; right: 14px; bottom: 12px; background: rgba(255, 255, 255, .92); border-radius: 999px; padding: 6px 14px; font: 800 clamp(20px, 3.4cqw, 30px)/1.2 var(--num); }
+  .hint { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: rgba(58, 46, 42, .82); color: #fff; border-radius: 16px; padding: 8px 16px;
+          font-size: clamp(16px, 2.8cqw, 24px); font-weight: 800; white-space: nowrap; max-width: calc(100% - 210px); overflow: hidden; text-overflow: ellipsis; }
+  /* 裝飾按鈕：左下角直排 */
+  .decos { position: absolute; left: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .dbtn { width: clamp(52px, 8cqw, 68px); aspect-ratio: 1; border-radius: 18px; background: rgba(255, 255, 255, .92); display: grid; place-items: center; box-shadow: 0 4px 0 rgba(0, 0, 0, .15);
+          font-size: clamp(13px, 2cqw, 16px); font-weight: 800; }
+  .dbtn svg { width: 82%; height: 82%; }
+  .dbtn.off { opacity: .55; }
+  .yay { position: absolute; inset: 0; display: grid; place-items: center; font-size: clamp(48px, 12cqw, 110px); font-weight: 800; color: #fff; text-shadow: 0 4px 0 #2bb673, 0 0 30px rgba(43, 182, 115, .8); pointer-events: none; }
+  .start { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: var(--paper); text-align: center; padding: 20px; }
+  .start p { margin: 0; font-size: clamp(15px, 2.6cqw, 20px); color: var(--dim); line-height: 1.6; }
+  .big { min-width: 180px; height: 74px; padding: 0 30px; border-radius: 26px; background: var(--accent); color: #fff; font-size: 30px; font-weight: 800; box-shadow: 0 6px 0 #d85a3c; }
+  .big:active { transform: translateY(4px); box-shadow: 0 2px 0 #d85a3c; }
+  .start .err { color: #d0342c; font-weight: 800; }
+
+  .info { background: #fff; border-radius: 20px; padding: 10px 14px; box-shadow: 0 4px 0 var(--soft); display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 15px; }
+  .info .parts, .info .poses { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { padding: 4px 10px; border-radius: 999px; background: var(--paper); color: var(--dim); font-weight: 800; }
+  .chip.on { background: var(--good); color: #fff; }
+  .info .tech { color: var(--dim); font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+  .info button { padding: 6px 12px; border-radius: 12px; background: var(--soft); font-weight: 800; font-size: 15px; }
+  #nums { width: 100%; font: 12px/1.5 ui-monospace, Menlo, monospace; color: var(--dim); }
+  @media (max-width: 640px) { .modes .mode { font-size: 15px; padding: 0 10px; } .hub span { display: none; } }
+</style>
+<script src="/buddy.js"></script>
+</head>
+<body>
+<div class="app">
+  <div class="bar">
+    <a class="hub" href="/" aria-label="回遊戲目錄"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2.5"/><rect x="13" y="3" width="8" height="8" rx="2.5"/><rect x="3" y="13" width="8" height="8" rx="2.5"/><rect x="13" y="13" width="8" height="8" rx="2.5"/></svg><span>遊戲目錄</span></a>
+    <h1>跟著咕咕動一動<small>測試版</small></h1>
+    <div class="modes"><button class="mode on" data-m="sit">坐著玩</button><button class="mode" data-m="stand">站著玩</button></div>
+  </div>
+  <div class="stagewrap">
+    <div class="stage" id="stage">
+      <video id="video" playsinline muted autoplay></video>
+      <canvas id="cv"></canvas>
+      <div class="ask" id="ask" hidden><span id="askPic"></span><b id="askText"></b></div>
+      <svg class="ring" id="ring" viewBox="0 0 100 100" hidden><circle cx="50" cy="50" r="42" fill="rgba(255,255,255,.85)"/><circle id="ringArc" cx="50" cy="50" r="42" fill="none" stroke="#2bb673" stroke-width="12" stroke-linecap="round" stroke-dasharray="0 264" transform="rotate(-90 50 50)"/></svg>
+      <div class="score" id="score" hidden>★ 0</div>
+      <div class="hint" id="hint" hidden></div>
+      <div class="yay" id="yay" hidden>做到了！</div>
+      <div class="decos" id="decos" hidden><button class="dbtn" id="bHat" aria-label="換帽子"></button><button class="dbtn" id="bGlass" aria-label="眼鏡" hidden></button><button class="dbtn" id="bSpark" aria-label="閃亮手"></button></div>
+      <div class="start" id="start">
+        <div id="startFace" style="width:120px;height:120px"></div>
+        <button class="big" id="bStart">開始！</button>
+        <p>按「開始」後瀏覽器會問能不能用相機，請按「允許」。<br>畫面只在這台裝置上辨識，不會錄影，也不會上傳。<br>「坐著玩」看上半身；「站著玩」請把裝置立起來、往後退，讓鏡頭看到全身。</p>
+        <p class="err" id="err" hidden></p>
+      </div>
+    </div>
+  </div>
+  <div class="info">
+    <span>看得到：</span><span class="parts" id="parts"></span>
+    <span>認出來：</span><span class="poses" id="poses"></span>
+    <span class="tech" id="tech">尚未開始</span>
+    <button id="bSkip">跳過這題</button>
+    <button id="bBones">骨架：開</button>
+    <button id="bNums">顯示數值</button>
+    <div id="nums" hidden></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+
+/* ==POSE== 動作判斷（純函式，可以單獨測試）
+ * 輸入 MediaPipe 的 33 個點（x、y 是 0～1，y 往下變大）和畫面寬高比；回傳看得到的部位、量測值、每個動作有沒有做到。
+ * 用肩寬 sw 當尺規，所以離鏡頭遠近都一樣 */
+const LM = { nose: 0, ls: 11, rs: 12, le: 13, re: 14, lw: 15, rw: 16, lh: 23, rh: 24, lk: 25, rk: 26, la: 27, ra: 28 };
+function analyze(lms, aspect) {
+  const P = k => { const p = lms[LM[k]]; return { x: p.x * aspect, y: p.y, v: (p.visibility == null ? 1 : p.visibility) > 0.5 && p.x > -0.05 && p.x < 1.05 && p.y > -0.05 && p.y < 1.05 }; };
+  const pt = {}; for (const k in LM) pt[k] = P(k);
+  const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const sw = d(pt.ls, pt.rs);
+  const vis = {
+    head: pt.nose.v,
+    hands: pt.lw.v && pt.rw.v,
+    hips: pt.lh.v && pt.rh.v,
+    knees: pt.lk.v && pt.rk.v,
+    feet: pt.la.v && pt.ra.v,
+  };
+  const ok = {};
+  const m = { sw };
+  if (!(pt.ls.v && pt.rs.v) || sw < 0.03) return { vis, ok, m, sw };
+  const sy = (pt.ls.y + pt.rs.y) / 2, mx = (pt.ls.x + pt.rs.x) / 2;
+  const up = w => (sy - w.y) / sw;                     // 手腕比肩膀高多少（肩寬倍數）
+  m.upL = up(pt.lw); m.upR = up(pt.rw);
+  if (vis.head && (pt.lw.v || pt.rw.v)) {          // 至少看得到一隻手（坐得近時，放下的手常常在畫面外）
+    // 手臂直不直：肩到手腕的距離 ÷（肩到手肘＋手肘到手腕）；伸直接近 1，彎起來（摸頭）大約 0.6
+    const straight = (s, e, w) => d(s, w) / Math.max(d(s, e) + d(e, w), 1e-6);
+    m.strL = straight(pt.ls, pt.le, pt.lw); m.strR = straight(pt.rs, pt.re, pt.rw);
+    m.headL = d(pt.lw, pt.nose) / sw; m.headR = d(pt.rw, pt.nose) / sw;
+    // 舉手：手腕比鼻子高，而且手臂伸直、或離頭夠遠（彎著手舉高也算）；摸頭：手在頭旁邊（離鼻子不到 1.1 個肩寬）、手肘彎著
+    const hi = (w, str, hd) => w.v && w.y < pt.nose.y && (str > 0.75 || hd > 1.1);
+    const hiL = hi(pt.lw, m.strL, m.headL), hiR = hi(pt.rw, m.strR, m.headR);
+    const downL = !pt.lw.v || pt.lw.y > sy + 0.2 * sw, downR = !pt.rw.v || pt.rw.y > sy + 0.2 * sw;
+    const nearHead = (w, str, hd) => w.v && hd < 1.1 && w.y < sy - 0.1 * sw && str < 0.8;
+    ok.up2 = hiL && hiR;
+    ok.up1 = (hiL && downR) || (hiR && downL);
+    ok.head = nearHead(pt.lw, m.strL, m.headL) && nearHead(pt.rw, m.strR, m.headR);
+    // 飛機：兩手大約在肩膀高度、往外伸直
+    const out = (w, s) => Math.abs(w.x - mx) - Math.abs(s.x - mx);
+    m.outL = out(pt.lw, pt.ls) / sw; m.outR = out(pt.rw, pt.rs) / sw;
+    ok.plane = vis.hands && Math.abs(pt.lw.y - pt.ls.y) < 0.5 * sw && Math.abs(pt.rw.y - pt.rs.y) < 0.5 * sw && m.outL > 0.85 && m.outR > 0.85;
+    // 拍拍手：兩手手腕靠在一起、在胸前
+    m.clap = d(pt.lw, pt.rw) / sw;
+    ok.clap = vis.hands && m.clap < 0.6 && pt.lw.y > sy - 0.5 * sw && pt.lw.y < sy + 2.5 * sw;
+  }
+  if (vis.hips && vis.knees && vis.feet) {
+    const thigh = ((pt.lk.y - pt.lh.y) + (pt.rk.y - pt.rh.y)) / 2, shin = ((pt.la.y - pt.lk.y) + (pt.ra.y - pt.rk.y)) / 2;
+    m.squat = thigh / Math.max(shin, 0.01);
+    ok.squat = m.squat < 0.45;
+    const leg = ((pt.la.y - pt.lh.y) + (pt.ra.y - pt.rh.y)) / 2;
+    m.foot = Math.abs(pt.la.y - pt.ra.y) / Math.max(leg, 0.01);
+    ok.onefoot = m.foot > 0.16 && !ok.squat;
+    const hw = d(pt.lh, pt.rh);
+    m.feetApart = Math.abs(pt.la.x - pt.ra.x) / Math.max(hw, 0.01);
+    ok.star = vis.hands && pt.lw.y < sy && pt.rw.y < sy && Math.abs(pt.lw.x - pt.rw.x) > 2.2 * sw && m.feetApart > 1.8;
+    m.hipY = (pt.lh.y + pt.rh.y) / 2;
+    m.torso = m.hipY - sy;
+  }
+  return { vis, ok, m, sw };
+}
+/* 跳一下：腰的高度突然比平常高一截（平常的高度用最近一秒的中位數） */
+function makeJumpDetector() {
+  const hist = [];
+  return (t, hipY, torso) => {
+    if (hipY == null || !(torso > 0)) { hist.length = 0; return false; }
+    hist.push([t, hipY]);
+    while (hist.length && t - hist[0][0] > 1200) hist.shift();
+    if (hist.length < 6) return false;
+    const ys = hist.map(h => h[1]).sort((a, b) => a - b), base = ys[Math.floor(ys.length / 2)];
+    return base - hipY > 0.22 * torso;
+  };
+}
+/* ==END POSE== */
+
+/* ===== 動作清單（小圖：用咕咕頭的火柴人示範） ===== */
+const figure = (lines, head = [50, 16], extra = "") => `<svg viewBox="0 0 100 100" aria-hidden="true">${extra}<g stroke="#ff9f1c" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="none">${lines.map(l => `<polyline points="${l.map(p => p.join(",")).join(" ")}"/>`).join("")}</g><circle cx="${head[0]}" cy="${head[1]}" r="10" fill="#ffd93d" stroke="#3a2e2a" stroke-width="3"/><circle cx="${head[0] - 3.5}" cy="${head[1] - 1}" r="1.8" fill="#3a2e2a"/><circle cx="${head[0] + 3.5}" cy="${head[1] - 1}" r="1.8" fill="#3a2e2a"/><path d="M${head[0] - 3} ${head[1] + 3}h6l-3 4z" fill="#ff9f1c"/></svg>`;
+const body = [[50, 27], [50, 58]], legs = [[[50, 58], [41, 92]], [[50, 58], [59, 92]]];
+const POSES = {
+  up2: { name: "舉起雙手", say: "舉起雙手，舉高高！", mode: "sit", pic: figure([body, [[50, 33], [34, 4]], [[50, 33], [66, 4]], ...legs]) },
+  up1: { name: "舉起一隻手", say: "舉起一隻手！", mode: "sit", pic: figure([body, [[50, 33], [34, 4]], [[50, 33], [62, 58]], ...legs]) },
+  plane: { name: "像飛機一樣", say: "張開雙手，像飛機一樣！", mode: "sit", pic: figure([body, [[50, 33], [10, 33]], [[50, 33], [90, 33]], ...legs]) },
+  clap: { name: "拍拍手", say: "兩隻手合起來，拍拍手！", mode: "sit", pic: figure([body, [[50, 33], [36, 46], [49, 40]], [[50, 33], [64, 46], [51, 40]], ...legs]) },
+  head: { name: "摸摸頭", say: "兩隻手摸摸頭！", mode: "sit", pic: figure([body, [[50, 33], [30, 24], [42, 8]], [[50, 33], [70, 24], [58, 8]], ...legs]) },
+  squat: { name: "蹲下來", say: "蹲下來，變小小！", mode: "stand", pic: figure([[[50, 40], [50, 66]], [[50, 47], [30, 58]], [[50, 47], [70, 58]], [[50, 66], [34, 72], [38, 92]], [[50, 66], [66, 72], [62, 92]]], [50, 29]) },
+  onefoot: { name: "單腳站", say: "單腳站，像紅鶴一樣！", mode: "stand", pic: figure([body, [[50, 33], [24, 42]], [[50, 33], [76, 42]], [[50, 58], [47, 92]], [[50, 58], [66, 68], [56, 80]]]) },
+  jump: { name: "跳一下", say: "跳一下！", mode: "stand", pic: figure([[[50, 20], [50, 50]], [[50, 26], [30, 12]], [[50, 26], [70, 12]], [[50, 50], [40, 64], [44, 78]], [[50, 50], [60, 64], [56, 78]]], [50, 9], `<path d="M20 96h60" stroke="#8a7768" stroke-width="4" stroke-linecap="round"/><path d="M26 86v-8M74 86v-8" stroke="#8a7768" stroke-width="3" stroke-linecap="round"/>`) },
+  star: { name: "大字形", say: "手腳張開，變成大字！", mode: "stand", pic: figure([body, [[50, 33], [18, 8]], [[50, 33], [82, 8]], [[50, 58], [24, 92]], [[50, 58], [76, 92]]]) },
+};
+const PARTS = [["head", "頭"], ["hands", "手"], ["hips", "腰"], ["knees", "膝蓋"], ["feet", "腳"]];
+const NEEDS = { sit: ["head", "hands"], stand: ["hips", "knees", "feet"] };
+
+/* ===== 聲音 ===== */
+let ac = null;
+function audio() { try { if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === "suspended") ac.resume(); } catch (e) { ac = null; } return ac; }
+function tone(notes) {
+  const a = audio(); if (!a) return;
+  let t = a.currentTime + 0.01;
+  for (const [f, d, v] of notes) { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.01); g.gain.exponentialRampToValueAtTime(0.001, t + d); o.connect(g).connect(a.destination); o.start(t); o.stop(t + d + 0.02); t += d * 0.85; }
+}
+const sGood = () => tone([[523, .12, .2], [659, .12, .2], [784, .12, .2], [1047, .3, .22]]);
+const sTick = () => tone([[880, .05, .08]]);
+let curUtter = null;
+function say(text) {
+  if (!("speechSynthesis" in window)) return;
+  try {
+    if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "zh-TW"; u.rate = 1.05; u.pitch = 1.15;
+    const vs = speechSynthesis.getVoices(), v = vs.find(v => /zh[-_]TW/i.test(v.lang)) || vs.find(v => /^zh/i.test(v.lang));
+    if (v) u.voice = v;
+    curUtter = u;
+    setTimeout(() => speechSynthesis.speak(u), 60);
+  } catch (e) { /* 不支援就算了 */ }
+}
+
+/* ===== 裝飾：帽子、眼鏡（用「小雞的家」買的）、閃亮手 =====
+ * 帽子和眼鏡的圖是畫在咕咕身上的座標（咕咕頭頂在 y=56、兩眼在 (78,108)、(122,108)），
+ * 換算到孩子臉上：兩眼的距離 E 當尺規，頭頂大約在兩眼中間往上 1.8E，頭寬大約 2.4E */
+const TUFT = { id: "tuft", name: "小雞毛", svg: `<path d="M92 60 q-6 -20 8 -22 q-2 10 4 12 q6 -16 18 -9 q-12 4 -12 20z" fill="#ffd93d" stroke="#3a2e2a" stroke-width="5" stroke-linejoin="round"/>` };
+const DKEY = "move-v1";
+let deco = { hat: undefined, glasses: undefined, sparkle: true, bones: true };
+try { Object.assign(deco, JSON.parse(localStorage.getItem(DKEY) || "{}")); } catch (e) { /* 用預設 */ }
+function saveDeco() { try { localStorage.setItem(DKEY, JSON.stringify(deco)); } catch (e) { /* 存不了也沒關係 */ } }
+function owned(cat) {
+  if (!window.Buddy) return [];
+  const st = Buddy.state(), trial = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);      // 本機測試：全部都能試戴
+  return Buddy.ITEMS.filter(it => it.cat === cat && (trial || st.own.includes(it.id)));
+}
+const hatChoices = () => [null, TUFT, ...owned("hat")];
+const glassChoices = () => [null, ...owned("glasses")];
+if (deco.hat === undefined) deco.hat = (window.Buddy && Buddy.state().wear.hat) || "tuft";       // 第一次：戴咕咕現在戴的帽子
+if (deco.glasses === undefined) deco.glasses = (window.Buddy && Buddy.state().wear.glasses) || null;
+const imgCache = {};
+function itemImg(it) {
+  if (!it) return null;
+  if (!imgCache[it.id]) {
+    const img = new Image();
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10 -12 220 216" width="440" height="432">${it.svg}</svg>`);
+    imgCache[it.id] = img;
+  }
+  return imgCache[it.id].complete ? imgCache[it.id] : null;
+}
+const findItem = (id, list) => list.find(it => it && it.id === id) || null;
+function renderDecoButtons() {
+  const hat = findItem(deco.hat, hatChoices());
+  $("bHat").innerHTML = hat ? `<svg viewBox="40 -15 120 90">${hat.svg}</svg>` : "不戴";
+  const gl = glassChoices();
+  $("bGlass").hidden = gl.length < 2;
+  const g = findItem(deco.glasses, gl);
+  $("bGlass").innerHTML = g ? `<svg viewBox="50 85 100 45">${g.svg}</svg>` : "不戴";
+  $("bSpark").innerHTML = `<svg viewBox="0 0 100 100"><path d="M50 8l11 27 29 2-22 19 7 28-25-15-25 15 7-28-22-19 29-2z" fill="#ffd93d" stroke="#ffa62b" stroke-width="6" stroke-linejoin="round"/></svg>`;
+  $("bSpark").classList.toggle("off", !deco.sparkle);
+  $("bBones").textContent = "骨架：" + (deco.bones ? "開" : "關");
+}
+function cycle(list, cur) { const i = list.findIndex(it => (it ? it.id : null) === cur); const n = list[(i + 1) % list.length]; return n ? n.id : null; }
+$("bHat").addEventListener("click", () => { deco.hat = cycle(hatChoices(), deco.hat); saveDeco(); renderDecoButtons(); const h = findItem(deco.hat, hatChoices()); say(h ? h.name : "不戴帽子"); sTick(); });
+$("bGlass").addEventListener("click", () => { deco.glasses = cycle(glassChoices(), deco.glasses); saveDeco(); renderDecoButtons(); const g = findItem(deco.glasses, glassChoices()); say(g ? g.name : "不戴眼鏡"); sTick(); });
+$("bSpark").addEventListener("click", () => { deco.sparkle = !deco.sparkle; saveDeco(); renderDecoButtons(); say(deco.sparkle ? "閃亮亮的手" : "關掉星星"); sTick(); });
+$("bBones").addEventListener("click", () => { deco.bones = !deco.bones; saveDeco(); renderDecoButtons(); });
+
+/* 閃亮手和彩帶：畫在骨架同一張畫布上（座標是畫布的像素） */
+let bits = [], prevHands = {};
+const COLORS = ["#ffd93d", "#ff8fb8", "#5ad1f5", "#2bb673", "#ff7a59", "#a066e8"];
+function spawn(x, y, n, speed, life) {
+  for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, v = speed * (0.4 + Math.random()); bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - speed * 0.3, life, max: life, c: COLORS[(Math.random() * COLORS.length) | 0], s: 0.6 + Math.random() * 0.8 }); }
+  if (bits.length > 400) bits.splice(0, bits.length - 400);
+}
+function starPath(ctx, x, y, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+  ctx.closePath();
+}
+function drawBits(ctx, dpr) {
+  bits = bits.filter(b => b.life-- > 0);
+  for (const b of bits) {
+    b.vy += 0.15 * dpr; b.x += b.vx; b.y += b.vy;
+    ctx.globalAlpha = Math.min(1, b.life / (b.max * 0.5));
+    ctx.fillStyle = b.c;
+    starPath(ctx, b.x, b.y, 9 * dpr * b.s);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawDeco(ctx, lms, X, Y, dpr) {
+  const ok = i => (lms[i].visibility ?? 1) > 0.5;
+  // 手：移動時灑星星
+  if (deco.sparkle) for (const i of [15, 16]) {
+    if (!ok(i)) { delete prevHands[i]; continue; }
+    const x = X(lms[i]), y = Y(lms[i]), p = prevHands[i];
+    const moved = p ? Math.hypot(x - p[0], y - p[1]) : 0;
+    if (moved > 6 * dpr || Math.random() < 0.08) spawn(x, y, moved > 25 * dpr ? 3 : 1, 2.2 * dpr, 34);
+    prevHands[i] = [x, y];
+  }
+  // 臉：兩眼都看得到才戴
+  if (!(ok(2) && ok(5))) return;
+  const ex = (X(lms[2]) + X(lms[5])) / 2, ey = (Y(lms[2]) + Y(lms[5])) / 2;
+  const E = Math.hypot(X(lms[2]) - X(lms[5]), Y(lms[2]) - Y(lms[5]));
+  if (E < 6 * dpr) return;
+  const ang = Math.atan2(Y(lms[2]) - Y(lms[5]), X(lms[2]) - X(lms[5]));        // 歪頭的角度（右眼到左眼）
+  const put = (it, ax, ay, sc, cx, cy) => {
+    const img = itemImg(it);
+    if (!img) return;
+    ctx.save(); ctx.translate(ax, ay); ctx.rotate(ang); ctx.scale(sc, sc); ctx.translate(-cx, -cy);
+    ctx.drawImage(img, -10, -12, 220, 216);
+    ctx.restore();
+  };
+  const g = findItem(deco.glasses, glassChoices());
+  if (g) put(g, ex, ey, E / 44, 100, 108);
+  const h = findItem(deco.hat, hatChoices());
+  if (h) put(h, ex + Math.sin(ang) * 1.45 * E, ey - Math.cos(ang) * 1.45 * E, (2.4 * E / 136) * 1.15, 100, 58);      // 稍微壓在頭髮上，看起來是戴著的
+}
+
+/* ===== 狀態 ===== */
+let mode = "sit", landmarker = null, delegate = "", running = false, lastVideoTime = -1, frames = 0, fps = 0, fpsT = performance.now(), inferMs = 0;
+let lastHands = [], target = null, holdStart = 0, score = 0, cooling = false, lastHintAt = 0, lastRes = null, showNums = false;
+const jump = makeJumpDetector();
+const HOLD = 700;
+if (window.Buddy) $("startFace").innerHTML = Buddy.chickSvg();
+
+document.querySelectorAll(".mode").forEach(b => b.addEventListener("click", () => {
+  mode = b.dataset.m;
+  document.querySelectorAll(".mode").forEach(x => x.classList.toggle("on", x === b));
+  say(mode === "sit" ? "坐著玩，讓咕咕看到你的頭和手" : "站著玩，往後退，讓咕咕看到你的腳");
+  if (running) nextPose();
+}));
+$("bSkip").addEventListener("click", () => { if (running) nextPose(); });
+$("bNums").addEventListener("click", () => { showNums = !showNums; $("nums").hidden = !showNums; $("bNums").textContent = showNums ? "隱藏數值" : "顯示數值"; });
+renderInfo({ vis: {}, ok: {} });
+renderDecoButtons();
+
+$("bStart").addEventListener("click", async () => {
+  audio();
+  // iPad：第一次說話要在點擊當下
+  try { const u = new SpeechSynthesisUtterance("　"); u.volume = 0; speechSynthesis.speak(u); } catch (e) { /* 沒關係 */ }
+  const err = $("err");
+  err.hidden = true;
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    err.hidden = false;
+    err.textContent = "這個網址不能用相機：需要 https 或 localhost。iPad 請用上傳到網站的版本。";
+    return;
+  }
+  $("bStart").disabled = true;
+  $("bStart").textContent = "準備中…";
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+    const v = $("video");
+    v.srcObject = stream;
+    await v.play();
+    const t0 = performance.now();
+    const mp = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs");
+    const files = await mp.FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+    const opts = d => ({ baseOptions: { modelAssetPath: "pose_landmarker_lite.task", delegate: d }, runningMode: "VIDEO", numPoses: 1 });
+    try { landmarker = await mp.PoseLandmarker.createFromOptions(files, opts("GPU")); delegate = "GPU"; }
+    catch (e) { landmarker = await mp.PoseLandmarker.createFromOptions(files, opts("CPU")); delegate = "CPU"; }
+    window.__loadMs = Math.round(performance.now() - t0);
+    $("start").hidden = true;
+    ["ask", "score", "decos"].forEach(id => $(id).hidden = false);
+    running = true;
+    nextPose();
+    loop();
+  } catch (e) {
+    err.hidden = false;
+    err.textContent = (e && e.name === "NotAllowedError") ? "沒有拿到相機權限。請在瀏覽器設定裡允許這個網頁使用相機，再按一次開始。" : "開不起來：" + (e && e.message || e);
+    $("bStart").disabled = false;
+    $("bStart").textContent = "再試一次";
+    report("ERROR " + (e && (e.name + " " + e.message)));
+  }
+});
+
+function nextPose() {
+  const list = Object.keys(POSES).filter(k => POSES[k].mode === mode && k !== (target && target.id));
+  const id = list[Math.floor(Math.random() * list.length)];
+  target = Object.assign({ id }, POSES[id]);
+  holdStart = 0;
+  $("askPic").innerHTML = target.pic;
+  $("askText").textContent = target.name;
+  setRing(0);
+  say(target.say);
+}
+function setRing(p) {
+  $("ring").hidden = p <= 0;
+  $("ringArc").setAttribute("stroke-dasharray", `${(p * 264).toFixed(1)} 264`);
+}
+function success() {
+  cooling = true;
+  score++;
+  $("score").textContent = "★ " + score;
+  sGood();
+  say(["好棒！", "做到了！", "好厲害！", "太棒了！"][score % 4]);
+  if (window.Buddy && score % 3 === 0) Buddy.add(1);          // 每做到 3 個動作，存錢筒 +1
+  const dpr = window.devicePixelRatio || 1, cv = $("cv");
+  (lastHands.length ? lastHands : [[cv.width / 2, cv.height / 2]]).forEach(([x, y]) => spawn(x, y, 40, 9 * dpr, 60));
+  $("yay").hidden = false;
+  setRing(0);
+  setTimeout(() => { $("yay").hidden = true; cooling = false; nextPose(); }, 1800);
+}
+
+/* ===== 每一幀：辨識、畫骨架、判斷 ===== */
+const EDGES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
+function loop() {
+  if (!running) return;
+  const v = $("video");
+  if (v.readyState >= 2 && v.currentTime !== lastVideoTime) {
+    lastVideoTime = v.currentTime;
+    const t = performance.now();
+    let res = null;
+    try { res = landmarker.detectForVideo(v, t); } catch (e) { report("DETECT " + e.message); }
+    inferMs = inferMs * 0.9 + (performance.now() - t) * 0.1;
+    frames++;
+    if (t - fpsT > 1000) { fps = frames * 1000 / (t - fpsT); frames = 0; fpsT = t; }
+    handle(res && res.landmarks && res.landmarks[0], v.videoWidth / v.videoHeight || 4 / 3, t);
+  }
+  requestAnimationFrame(loop);
+}
+function handle(lms, aspect, t) {
+  const cv = $("cv"), ctx = cv.getContext("2d"), r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(r.width * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  let a = { vis: {}, ok: {}, m: {} };
+  if (lms) {
+    a = analyze(lms, aspect);
+    a.ok.jump = mode === "stand" && jump(t, a.m.hipY, a.m.torso);
+    // 畫骨架（影片是 object-fit: cover，換算到畫面上）
+    const vw = aspect, sc = Math.max(cv.width / vw, cv.height), ox = (cv.width - vw * sc) / 2, oy = (cv.height - sc) / 2;
+    const X = p => ox + p.x * vw * sc, Y = p => oy + p.y * sc;
+    if (deco.bones) {
+      ctx.lineWidth = 5 * dpr; ctx.lineCap = "round"; ctx.strokeStyle = "rgba(255, 217, 61, .75)";
+      for (const [i, j] of EDGES) { const p = lms[i], q = lms[j]; if ((p.visibility ?? 1) < 0.5 || (q.visibility ?? 1) < 0.5) continue; ctx.beginPath(); ctx.moveTo(X(p), Y(p)); ctx.lineTo(X(q), Y(q)); ctx.stroke(); }
+      ctx.fillStyle = "#ff7a59";
+      for (const i of [15, 16, 27, 28]) { const p = lms[i]; if ((p.visibility ?? 1) < 0.5) continue; ctx.beginPath(); ctx.arc(X(p), Y(p), 8 * dpr, 0, Math.PI * 2); ctx.fill(); }
+    }
+    drawDeco(ctx, lms, X, Y, dpr);
+    lastHands = [15, 16].filter(i => (lms[i].visibility ?? 1) > 0.5).map(i => [X(lms[i]), Y(lms[i])]);
+  }
+  drawBits(ctx, dpr);
+  lastRes = a;
+  renderInfo(a);
+  if (!target || cooling) return;
+  // 提示：沒看到人、或看不到需要的部位
+  const need = NEEDS[target.mode].filter(k => !a.vis[k]);
+  let hint = "";
+  if (!lms) hint = "咕咕看不到你，請站到鏡頭前面";
+  else if (need.length) hint = target.mode === "stand" ? "往後退一點，讓咕咕看到你的腳" : "讓咕咕看到你的頭和兩隻手";
+  $("hint").hidden = !hint;
+  $("hint").textContent = hint;
+  if (hint && t - lastHintAt > 7000) { lastHintAt = t; say(hint); }
+  // 做到並停住一下下
+  if (a.ok[target.id]) {
+    if (target.id === "jump") { success(); return; }
+    if (!holdStart) { holdStart = t; sTick(); }
+    const p = Math.min(1, (t - holdStart) / HOLD);
+    setRing(p);
+    if (p >= 1) success();
+  } else if (holdStart && t - holdStart > 0) { holdStart = 0; setRing(0); }
+}
+
+function renderInfo(a) {
+  $("parts").innerHTML = PARTS.map(([k, n]) => `<span class="chip${a.vis[k] ? " on" : ""}">${n}</span>`).join("");
+  $("poses").innerHTML = Object.keys(POSES).filter(k => POSES[k].mode === mode).map(k => `<span class="chip${a.ok[k] ? " on" : ""}">${POSES[k].name}</span>`).join("");
+  $("tech").textContent = running ? `${fps.toFixed(0)} 張/秒・辨識 ${inferMs.toFixed(0)} ms・${delegate}・載入 ${window.__loadMs} ms` : "尚未開始";
+  if (showNums && a.m) $("nums").textContent = Object.entries(a.m).map(([k, v]) => `${k}=${typeof v === "number" ? v.toFixed(2) : v}`).join("  ");
+}
+
+/* 本機測試時，把辨識數值（不含影像）每 2 秒送回電腦，方便調整門檻 */
+function report(text) {
+  if (!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;
+  try { fetch("/vlog?" + encodeURIComponent(text)).catch(() => {}); } catch (e) { /* 沒關係 */ }
+}
+setInterval(() => {
+  if (!running || !lastRes) return;
+  const a = lastRes;
+  report(`mode=${mode} target=${target && target.id} fps=${fps.toFixed(0)} ${delegate} vis=${PARTS.filter(([k]) => a.vis[k]).map(p => p[1]).join("")} ok=${Object.keys(a.ok).filter(k => a.ok[k]).join(",")} score=${score} ` +
+         Object.entries(a.m || {}).map(([k, v]) => `${k}=${v.toFixed(2)}`).join(" "));
+}, 2000);
+</script>
+</body>
+</html>
